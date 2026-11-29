@@ -28,8 +28,14 @@ import (
 )
 
 func Run(version string) error {
-	_, err := tea.NewProgram(newModel(version), tea.WithAltScreen()).Run()
-	return err
+	final, err := tea.NewProgram(newModel(version), tea.WithAltScreen()).Run()
+	if err != nil {
+		return err
+	}
+	if m, ok := final.(*model); ok && m.snap.agentRunning {
+		fmt.Println("psnap keeps running in the background. Run `psnap` to open the dashboard again.")
+	}
+	return nil
 }
 
 var (
@@ -74,6 +80,7 @@ type snapshot struct {
 	signedIn     bool
 	state        config.State
 	agentRunning bool
+	syncing      bool
 	upd          config.UpdateState
 	logTail      string
 	err          error
@@ -95,7 +102,9 @@ type (
 		expiry time.Time
 		err    error
 	}
-	actionMsg struct {
+	closeTickMsg struct{}
+	installedMsg struct{}
+	actionMsg    struct {
 		text string
 		err  error
 	}
@@ -125,6 +134,7 @@ type model struct {
 
 	flash    string
 	flashErr bool
+	closeIn  int // seconds until the dashboard closes itself; 0 = off
 
 	cursor  int
 	editing bool
@@ -185,6 +195,7 @@ func loadSnapshot() tea.Msg {
 		s.err = err
 	}
 	s.agentRunning = launchd.Running()
+	s.syncing = config.Syncing()
 	s.upd = config.LoadUpdateState()
 	s.logTail = tailFile(launchd.LogPath(), 64<<10, 300)
 	return snapMsg(s)
@@ -275,6 +286,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cfg.Dir = msg.dir
 		return m, m.save(cfg)
 
+	case installedMsg:
+		m.endBusy()
+		m.closeIn = 5
+		return m, tea.Batch(loadSnapshot, closeTick())
+
+	case closeTickMsg:
+		if m.closeIn == 0 {
+			return m, nil
+		}
+		if m.closeIn--; m.closeIn == 0 {
+			return m, tea.Quit
+		}
+		return m, closeTick()
+
 	case actionMsg:
 		m.endBusy()
 		if msg.err != nil {
@@ -290,8 +315,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func closeTick() tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return closeTickMsg{} })
+}
+
 func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
+	if m.closeIn > 0 {
+		m.closeIn = 0
+		m.setFlash("Staying open.", false)
+		if k != "q" && k != "ctrl+c" {
+			return m, nil
+		}
+	}
 	if m.editing {
 		switch k {
 		case "enter":
@@ -581,7 +617,7 @@ func (m *model) installAgent(context.Context) tea.Msg {
 	if err := launchd.Install(exe); err != nil {
 		return actionMsg{err: err}
 	}
-	return actionMsg{text: "Background agent running · starts automatically at login."}
+	return installedMsg{}
 }
 
 func (m *model) setFlash(s string, isErr bool) { m.flash, m.flashErr = s, isErr }
@@ -625,6 +661,9 @@ func (m *model) View() string {
 		}
 		flash = lipgloss.NewStyle().Width(m.innerWidth() + 6).Render(st.Render(m.flash))
 	}
+	if m.closeIn > 0 {
+		flash = okStyle.Render(fmt.Sprintf("Agent is running in the background. Closing in %ds · press any key to stay", m.closeIn))
+	}
 	out := lipgloss.JoinVertical(lipgloss.Left,
 		"", header, "", lipgloss.JoinHorizontal(lipgloss.Bottom, tabs...), box, flash, m.viewHelp())
 	return lipgloss.NewStyle().MarginLeft(1).Render(out)
@@ -659,9 +698,18 @@ func (m *model) viewStatus() string {
 		lines = append(lines, row(yellow, "Agent", "Not installed · press "+keyStyle.Render("i")+" to run in background"))
 	}
 
-	if s.state.LastSync.IsZero() {
+	switch {
+	case s.syncing && m.busy == "":
+		n := 0
+		for _, t := range s.state.Downloaded {
+			if t.After(s.state.LastSync) {
+				n++
+			}
+		}
+		lines = append(lines, row(accent, "Sync", fmt.Sprintf("%s Syncing now · %d downloaded so far", m.spin.View(), n)))
+	case s.state.LastSync.IsZero():
 		lines = append(lines, row(muted, "Last sync", dimStyle.Render("never")))
-	} else {
+	default:
 		c := lipgloss.TerminalColor(green)
 		if s.state.LastError != "" {
 			c = red
@@ -815,6 +863,8 @@ func (m *model) viewHelp() string {
 		keys = [][2]string{{"↑↓", "move"}, {"enter/space", "change"}, {"←→", "adjust"}, {"tab", "switch"}, {"q", "quit"}}
 	case m.tab == tabLog:
 		keys = [][2]string{{"↑↓/pgup/pgdn", "scroll"}, {"tab", "switch"}, {"q", "quit"}}
+	case m.snap.agentRunning:
+		keys = [][2]string{{"tab", "switch"}, {"r", "refresh"}, {"q", "close · agent keeps running"}}
 	default:
 		keys = [][2]string{{"tab", "switch"}, {"r", "refresh"}, {"q", "quit"}}
 	}

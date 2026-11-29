@@ -73,6 +73,16 @@ func Home() string {
 
 func path(name string) string { return filepath.Join(Home(), name) }
 
+// Syncing reports whether another process is in the middle of a sync.
+func Syncing() bool {
+	unlock, err := Lock()
+	if err != nil {
+		return errors.Is(err, ErrLocked)
+	}
+	unlock()
+	return false
+}
+
 func LoadConfig() (Config, bool, error) {
 	c := Default()
 	ok, err := load(path("config.json"), &c)
