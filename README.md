@@ -1,24 +1,24 @@
 <p align="center">
-  <img src="assets/logo.png" width="128" alt="psnap">
+  <img src="assets/logo.png" width="128" alt="psnap logo">
 </p>
 
 <h1 align="center">psnap</h1>
 
 <p align="center">
-  Your PS5 screenshots and clips, on your Mac and iPhone, without lifting a finger.
+  Automatically download PS5 screenshots and video clips from the PlayStation cloud to your Mac.
 </p>
 
 <p align="center">
-  <a href="https://github.com/prvrtl/psnap/actions/workflows/ci.yml"><img src="https://github.com/prvrtl/psnap/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
-  <a href="https://github.com/prvrtl/psnap/releases/latest"><img src="https://img.shields.io/github/v/release/prvrtl/psnap" alt="release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/prvrtl/psnap" alt="license"></a>
+  <a href="https://github.com/prvrtl/psnap/actions/workflows/ci.yml"><img src="https://github.com/prvrtl/psnap/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/prvrtl/psnap/releases/latest"><img src="https://img.shields.io/github/v/release/prvrtl/psnap" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/prvrtl/psnap" alt="License"></a>
 </p>
 
 ---
 
-The PS5 uploads your captures to the PlayStation cloud, but getting them out means saving them one by one in the PlayStation App, and they're deleted after 14 days.
+A PS5 can upload captures to the PlayStation cloud, but they can only be saved one at a time through the PlayStation App, and they are deleted after 14 days.
 
-psnap runs quietly in the background on your Mac and downloads every new capture as soon as it shows up. Point it at a folder in iCloud Drive and your captures appear in the Files app on your iPhone too.
+psnap is a small background agent for macOS that downloads new captures as they appear. Pointed at an iCloud Drive folder, it makes them available on iPhone and iPad through the Files app as well.
 
 ```
  psnap  v0.1.0 · cloud captures → your folder
@@ -32,6 +32,7 @@ psnap runs quietly in the background on your Mac and downloads every new capture
 │                                                          │
 │    Folder     iCloud Drive › PS5 Captures                │
 │    Saving     Photos + Videos · one folder               │
+│    Version    v0.1.0 · updates automatically             │
 │                                                          │
 │  s  Sync now       l  Sign in again    i  Restart agent  │
 │  o  Open folder    u  Remove agent                       │
@@ -40,52 +41,64 @@ psnap runs quietly in the background on your Mac and downloads every new capture
 
 ## Features
 
-- Runs in the background and starts with your Mac
-- Signs in through Safari, so passkeys and two-factor work as usual
-- Saves to any folder, with a one-key shortcut for iCloud Drive
-- Downloads only what's new, and never brings back files you deleted
-- Grabs the best quality the cloud has: 4K screenshots, 1080p60 clips
-- Easy on Sony's servers: requests are spaced out and back off on errors
-- Keeps itself up to date with new releases
-- Terminal dashboard for settings and status, plus plain commands for scripts
+- Runs in the background and starts automatically at login
+- Signs in through Safari, with full support for passkeys and two-factor authentication
+- Saves to any folder, with a shortcut for iCloud Drive
+- Downloads only new captures; deleted or moved files are never downloaded again
+- Fetches the highest quality available in the cloud
+- Rate-limits requests and backs off on errors
+- Updates itself when a new release is published
+- Includes a terminal dashboard and scriptable commands
 
-## Install
+## Requirements
 
-Download the latest release:
+- macOS on Apple silicon or Intel
+- A PS5 with auto-upload turned on: **Settings → Captures and Broadcasts → Auto-Upload**
+
+## Installation
+
+Download the latest release into `~/.local/bin`:
 
 ```sh
-curl -L https://github.com/prvrtl/psnap/releases/latest/download/psnap-darwin-universal.tar.gz | tar xz
-sudo mv psnap /usr/local/bin/
+mkdir -p ~/.local/bin
+curl -L https://github.com/prvrtl/psnap/releases/latest/download/psnap-darwin-universal.tar.gz | tar xz -C ~/.local/bin
 ```
 
-Or with Go 1.27+:
+If `~/.local/bin` is not on your `PATH` yet, add it:
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+
+A user-owned folder lets psnap update itself without `sudo`.
+
+### Other options
+
+With Go 1.27 or later:
 
 ```sh
 go install github.com/prvrtl/psnap@latest
 ```
 
-Or from source:
+From source:
 
 ```sh
-git clone https://github.com/prvrtl/psnap && cd psnap
-make install
+git clone https://github.com/prvrtl/psnap
+cd psnap
+make install PREFIX=$HOME/.local
 ```
 
-## Getting started
+## Quick start
 
-Open the dashboard:
+Run `psnap` to open the dashboard, then:
 
-```sh
-psnap
-```
+1. Press `l` to sign in. A Safari window opens; sign in to your PlayStation account and it closes automatically.
+2. Press `2` to open **Settings** and select the download folder. Press `c` for iCloud Drive or `enter` to choose another folder.
+3. Press `1` to return to **Status** and `i` to start the background agent.
 
-1. Press `l` and sign in to your PlayStation account in the Safari window that opens. It closes by itself when you're done.
-2. Go to **Settings** (`2`) and pick a folder. Press `c` to use iCloud Drive, or `enter` to choose any folder.
-3. Back on **Status** (`1`), press `i` to start the background agent.
+The first sync downloads every capture currently in the cloud. Subsequent syncs download only new ones.
 
-That's it. The first sync downloads everything still in the cloud, after that only new captures.
-
-Prefer commands? The same setup looks like this:
+The same setup from the command line:
 
 ```sh
 psnap setup --dir icloud --videos
@@ -93,67 +106,86 @@ psnap login
 psnap install
 ```
 
-## Commands
+## Usage
 
-| Command | What it does |
+| Command | Description |
 | --- | --- |
 | `psnap` | Open the dashboard |
-| `psnap setup` | Change settings: `--dir`, `--photos`, `--videos`, `--by-game`, `--interval` |
+| `psnap setup` | Change settings (see below) |
 | `psnap login` | Sign in to PSN through Safari |
-| `psnap sync` | Download new captures now |
-| `psnap install` | Start the background agent (runs at login) |
+| `psnap sync` | Download new captures immediately |
+| `psnap install` | Install and start the background agent |
 | `psnap uninstall` | Stop and remove the background agent |
-| `psnap status` | Show settings, sign-in and the last sync |
+| `psnap status` | Show settings, sign-in state and the last sync |
 | `psnap upgrade` | Update to the latest release |
 
-`--dir icloud` is a shortcut for `iCloud Drive/PS5 Captures`.
+### Settings
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--dir` | `~/Downloads/PS5_Capture` | Download folder. `icloud` means `iCloud Drive/PS5 Captures` |
+| `--photos` | `true` | Download screenshots |
+| `--videos` | `false` | Download video clips |
+| `--by-game` | `false` | Create a sub-folder for each game |
+| `--interval` | `15m` | Time between checks, from `15m` to `168h` |
+| `--auto-update` | `true` | Install new releases automatically |
+
+Changes are picked up by a running agent on its next check.
 
 ## How it works
 
-psnap uses the same API as the PlayStation App. After you sign in, it keeps a refresh token in `~/Library/Application Support/psnap` (readable only by you). Your password never touches it.
+psnap talks to the same API as the PlayStation App. Signing in happens in Safari, so psnap never sees your password; it stores only a refresh token in `~/Library/Application Support/psnap`, readable by your user alone.
 
-Every 15 minutes (you can change this), the agent lists your cloud captures and downloads anything uploaded since the last run. Files are written to a temporary folder first and moved into place when complete, so iCloud Drive never syncs half a file.
+On each check the agent lists the captures in the cloud and downloads those uploaded since the previous check. Files are written to a staging folder and moved into place once complete, so iCloud Drive never uploads a partial file. Each file keeps its upload time as its modification date, so folders sort chronologically.
 
-A few times a day the agent also checks GitHub for a new release. If there is one, it downloads it, verifies the checksum, swaps the binary and restarts. Turn this off in Settings or with `psnap setup --auto-update=false`.
+A few times a day the agent also checks for a new psnap release. Updates are verified against a SHA-256 checksum and a self-test before the binary is replaced.
 
-The background agent is a regular macOS LaunchAgent. Its log is at `~/Library/Logs/psnap.log`, and you can read it from the dashboard's **Log** tab.
+The agent runs as a standard LaunchAgent (`io.github.prvrtl.psnap`) and logs to `~/Library/Logs/psnap.log`. The log is also shown in the dashboard's **Log** tab.
 
-### About quality
+### Quality
 
-The cloud keeps re-encoded copies of your captures. psnap always downloads the best one available:
+The cloud stores re-encoded copies of each capture. psnap downloads the best version available:
 
-- **Screenshots:** full resolution JPEG, up to 4K
-- **Clips:** 1080p60 H.264 MP4
+| Type | Format |
+| --- | --- |
+| Screenshots | JPEG at full resolution, up to 4K |
+| Video clips | 1080p60 H.264 MP4 |
 
-The untouched originals, including HDR clips, only exist on the console. To get those, copy them to a USB drive from the PS5 Media Gallery.
+Original files, including HDR video, remain on the console and can be copied to a USB drive from the PS5 Media Gallery.
 
 ## Troubleshooting
 
-**I get a notification asking me to sign in.** Sony's sign-in lasts about 10 days. Run `psnap login` or press `l` in the dashboard.
+**A notification asks to sign in again**
+PSN sessions last about 10 days. Run `psnap login` or press `l` in the dashboard.
 
-**Safari doesn't open when I sign in.** macOS needs permission for your terminal to control Safari. Allow it in System Settings → Privacy & Security → Automation.
+**Safari does not open during sign-in**
+Your terminal needs permission to control Safari. Enable it in **System Settings → Privacy & Security → Automation**.
 
-**Some captures are reported as unavailable.** The console didn't finish uploading them. They can't be downloaded from the cloud, but they're still on the PS5.
+**Some captures are listed as unavailable**
+The console did not finish uploading them. They cannot be downloaded from the cloud but are still on the PS5.
 
-**Only clips up to 3 minutes show up.** That's a limit of the PS5 auto-upload, not psnap. Longer clips stay on the console.
+**Long video clips are missing**
+The PS5 only auto-uploads clips up to 3 minutes long at 1080p or lower.
 
-**It says it can't update itself.** The binary was installed somewhere your user can't write to, like `/usr/local/bin` with `sudo`. Run `sudo psnap upgrade`, or move it to a folder you own.
+**psnap cannot update itself**
+The binary is in a folder your user cannot write to, such as `/usr/local/bin`. Run `sudo psnap upgrade` or reinstall to `~/.local/bin`.
 
-**I moved the binary.** Run `psnap install` again so the agent points at the new location.
+**The agent stopped working after the binary was moved**
+The agent still points to the old location. Run `psnap install` again.
 
 ## Uninstall
 
 ```sh
 psnap uninstall
+rm ~/.local/bin/psnap
 rm -rf ~/Library/Application\ Support/psnap ~/Library/Logs/psnap.log
-sudo rm /usr/local/bin/psnap
 ```
 
-Your downloaded captures are left untouched.
+Downloaded captures are not removed.
 
 ## Disclaimer
 
-psnap is not affiliated with, endorsed or sponsored by Sony Interactive Entertainment. PlayStation and PS5 are trademarks of Sony Interactive Entertainment Inc. It uses an unofficial API that may change at any time.
+psnap is not affiliated with, endorsed or sponsored by Sony Interactive Entertainment. PlayStation and PS5 are trademarks of Sony Interactive Entertainment Inc. psnap relies on an unofficial API that may change without notice.
 
 ## License
 
