@@ -16,19 +16,21 @@ import (
 )
 
 type Config struct {
-	Dir      string   `json:"dir"`
-	Photos   bool     `json:"photos"`
-	Videos   bool     `json:"videos"`
-	ByGame   bool     `json:"by_game"`
-	Interval Duration `json:"interval"`
+	Dir        string   `json:"dir"`
+	Photos     bool     `json:"photos"`
+	Videos     bool     `json:"videos"`
+	ByGame     bool     `json:"by_game"`
+	Interval   Duration `json:"interval"`
+	AutoUpdate bool     `json:"auto_update"`
 }
 
 func Default() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
-		Dir:      filepath.Join(home, "Downloads", "PS5_Capture"),
-		Photos:   true,
-		Interval: Duration(15 * time.Minute),
+		Dir:        filepath.Join(home, "Downloads", "PS5_Capture"),
+		Photos:     true,
+		Interval:   Duration(15 * time.Minute),
+		AutoUpdate: true,
 	}
 }
 
@@ -78,6 +80,20 @@ func LoadConfig() (Config, bool, error) {
 }
 
 func SaveConfig(c Config) error { return save(path("config.json"), c, 0o644) }
+
+// UpdateState is kept apart from State so update checks never race a sync.
+type UpdateState struct {
+	Checked time.Time `json:"checked"`
+	Latest  string    `json:"latest,omitempty"`
+}
+
+func LoadUpdateState() UpdateState {
+	var u UpdateState
+	load(path("update.json"), &u)
+	return u
+}
+
+func SaveUpdateState(u UpdateState) error { return save(path("update.json"), u, 0o644) }
 
 func LoadTokens() (psn.Tokens, bool, error) {
 	var t psn.Tokens

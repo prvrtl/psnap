@@ -20,6 +20,7 @@ import (
 	"github.com/prvrtl/psnap/internal/macos"
 	"github.com/prvrtl/psnap/internal/psn"
 	"github.com/prvrtl/psnap/internal/tui"
+	"github.com/prvrtl/psnap/internal/update"
 
 	"github.com/charmbracelet/x/term"
 )
@@ -45,6 +46,7 @@ Usage:
   psnap install           run in the background (starts at login)
   psnap uninstall         stop and remove the background agent
   psnap status            show configuration and last sync
+  psnap upgrade           update to the latest release
   psnap run               run the agent in the foreground (used by install)
   psnap version
 
@@ -70,7 +72,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := psn.New(psn.Options{Log: log})
-	ag := &agent.Agent{PSN: client, Log: log}
+	ag := &agent.Agent{PSN: client, Log: log, Version: version}
 
 	cmd, args := os.Args[1], os.Args[2:]
 	var err error
@@ -91,6 +93,8 @@ func main() {
 		}
 	case "status":
 		err = cmdStatus()
+	case "upgrade":
+		err = cmdUpgrade(ctx)
 	case "version", "--version", "-v":
 		fmt.Println("psnap", version)
 	case "help", "--help", "-h":
@@ -115,13 +119,14 @@ func cmdSetup(args []string) error {
 	photos := fs.Bool("photos", cfg.Photos, "download screenshots")
 	videos := fs.Bool("videos", cfg.Videos, "download video clips")
 	byGame := fs.Bool("by-game", cfg.ByGame, "sort into a sub-folder per game")
+	autoUpdate := fs.Bool("auto-update", cfg.AutoUpdate, "install new releases automatically")
 	interval := fs.Duration("interval", time.Duration(cfg.Interval), "how often to check (Sony deletes captures after 14 days)")
 	fs.Parse(args)
 
 	if cfg.Dir, err = config.ResolveDir(*dir); err != nil {
 		return err
 	}
-	cfg.Photos, cfg.Videos, cfg.ByGame = *photos, *videos, *byGame
+	cfg.Photos, cfg.Videos, cfg.ByGame, cfg.AutoUpdate = *photos, *videos, *byGame, *autoUpdate
 	cfg.Interval = config.Duration(*interval)
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -208,6 +213,36 @@ func cmdInstall() error {
 	return nil
 }
 
+func cmdUpgrade(ctx context.Context) error {
+	if !update.Releasable(version) {
+		return fmt.Errorf("this is a development build (%s); install a release to use upgrade", version)
+	}
+	rel, err := update.Latest(ctx)
+	if err != nil {
+		return err
+	}
+	if !update.Newer(version, rel.Version) {
+		fmt.Printf("psnap %s is the latest version.\n", version)
+		return nil
+	}
+	exe, err := launchd.Executable()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Updating %s → %s…\n", version, rel.Version)
+	if err := update.Apply(ctx, rel, exe); err != nil {
+		if errors.Is(err, update.ErrPermission) {
+			return fmt.Errorf("%w; try: sudo psnap upgrade", err)
+		}
+		return err
+	}
+	if launchd.Running() {
+		launchd.Restart()
+	}
+	fmt.Println("Done.")
+	return nil
+}
+
 func cmdStatus() error {
 	cfg, saved, err := config.LoadConfig()
 	if err != nil {
@@ -224,8 +259,12 @@ func cmdStatus() error {
 	if !saved {
 		fmt.Println("Config:   not set up yet (defaults shown); run `psnap setup`")
 	}
-	fmt.Printf("Folder:   %s\nContent:  photos=%v videos=%v by-game=%v\nInterval: %s\n",
-		cfg.Dir, cfg.Photos, cfg.Videos, cfg.ByGame, cfg.Interval)
+	fmt.Printf("Version:  %s\n", version)
+	if u := config.LoadUpdateState(); update.Newer(version, u.Latest) {
+		fmt.Printf("          %s is available (psnap upgrade)\n", u.Latest)
+	}
+	fmt.Printf("Folder:   %s\nContent:  photos=%v videos=%v by-game=%v\nInterval: %s\nUpdates:  automatic=%v\n",
+		config.DisplayPath(cfg.Dir), cfg.Photos, cfg.Videos, cfg.ByGame, cfg.Interval, cfg.AutoUpdate)
 	switch {
 	case !loggedIn:
 		fmt.Println("PSN:      not signed in (psnap login)")

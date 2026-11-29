@@ -39,6 +39,15 @@ func Executable() (string, error) {
 	return exe, nil
 }
 
+// IsAgent reports whether this process was started by the LaunchAgent.
+func IsAgent() bool { return os.Getenv("XPC_SERVICE_NAME") == Label }
+
+// Restart restarts the agent, which also stops the calling process if it is
+// the agent itself.
+func Restart() error {
+	return exec.Command("launchctl", "kickstart", "-k", target()+"/"+Label).Run()
+}
+
 func target() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
 // Install writes the plist and (re)starts the agent.

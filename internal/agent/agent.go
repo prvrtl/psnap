@@ -16,9 +16,13 @@ import (
 	"time"
 
 	"github.com/prvrtl/psnap/internal/config"
+	"github.com/prvrtl/psnap/internal/launchd"
 	"github.com/prvrtl/psnap/internal/macos"
 	"github.com/prvrtl/psnap/internal/psn"
+	"github.com/prvrtl/psnap/internal/update"
 )
+
+const updateEvery = 6 * time.Hour
 
 var (
 	ErrNotLoggedIn = errors.New("not signed in; run `psnap login`")
@@ -38,6 +42,7 @@ func (r Result) String() string {
 type Agent struct {
 	PSN      *psn.Client
 	Log      *slog.Logger
+	Version  string
 	Progress func(done, total int, r Result)
 }
 
@@ -280,9 +285,53 @@ func (a *Agent) Run(ctx context.Context) error {
 				a.Log.Info("sync done", "result", res.String())
 			}
 		}
+		if err == nil && cfg.AutoUpdate {
+			a.autoUpdate(ctx)
+		}
 		if !sleepWall(ctx, wait) {
 			return nil
 		}
+	}
+}
+
+func (a *Agent) autoUpdate(ctx context.Context) {
+	if !update.Releasable(a.Version) {
+		return
+	}
+	us := config.LoadUpdateState()
+	if time.Since(us.Checked) < updateEvery {
+		return
+	}
+	rel, err := update.Latest(ctx)
+	us.Checked = time.Now()
+	if err == nil {
+		us.Latest = rel.Version
+	}
+	config.SaveUpdateState(us)
+	if err != nil {
+		a.Log.Warn("update check failed", "err", err)
+		return
+	}
+	if !update.Newer(a.Version, rel.Version) {
+		return
+	}
+	exe, err := launchd.Executable()
+	if err == nil {
+		err = update.Apply(ctx, rel, exe)
+	}
+	if errors.Is(err, update.ErrPermission) {
+		a.Log.Warn("can't update automatically", "version", rel.Version, "err", err)
+		macos.Notify("psnap", rel.Version+" is available. Run: sudo psnap upgrade")
+		return
+	}
+	if err != nil {
+		a.Log.Error("update failed", "version", rel.Version, "err", err)
+		return
+	}
+	a.Log.Info("updated", "from", a.Version, "to", rel.Version)
+	macos.Notify("psnap", "Updated to "+rel.Version)
+	if launchd.IsAgent() {
+		launchd.Restart()
 	}
 }
 

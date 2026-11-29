@@ -24,6 +24,7 @@ import (
 	"github.com/prvrtl/psnap/internal/launchd"
 	"github.com/prvrtl/psnap/internal/macos"
 	"github.com/prvrtl/psnap/internal/psn"
+	"github.com/prvrtl/psnap/internal/update"
 )
 
 func Run(version string) error {
@@ -73,6 +74,7 @@ type snapshot struct {
 	signedIn     bool
 	state        config.State
 	agentRunning bool
+	upd          config.UpdateState
 	logTail      string
 	err          error
 }
@@ -161,7 +163,7 @@ func newModel(version string) *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(loadSnapshot, tick(), m.spin.Tick, waitEvent(m.events))
+	return tea.Batch(loadSnapshot, tick(), m.spin.Tick, waitEvent(m.events), m.checkUpdate)
 }
 
 func tick() tea.Cmd {
@@ -183,6 +185,7 @@ func loadSnapshot() tea.Msg {
 		s.err = err
 	}
 	s.agentRunning = launchd.Running()
+	s.upd = config.LoadUpdateState()
 	s.logTail = tailFile(launchd.LogPath(), 64<<10, 300)
 	return snapMsg(s)
 }
@@ -377,14 +380,55 @@ func (m *model) statusKey(k string) (tea.Model, tea.Cmd) {
 			}
 			return actionMsg{"Opened " + dir, exec.Command("open", dir).Run()}
 		}
+	case "U":
+		if !update.Newer(m.version, m.snap.upd.Latest) {
+			return m, nil
+		}
+		return m, m.startBusy("Updating to "+m.snap.upd.Latest, m.upgrade)
 	case "r":
 		return m, loadSnapshot
 	}
 	return m, nil
 }
 
+// checkUpdate looks for a new release if nobody has checked recently.
+func (m *model) checkUpdate() tea.Msg {
+	if !update.Releasable(m.version) || time.Since(config.LoadUpdateState().Checked) < 6*time.Hour {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	rel, err := update.Latest(ctx)
+	if err != nil {
+		return nil
+	}
+	config.SaveUpdateState(config.UpdateState{Checked: time.Now(), Latest: rel.Version})
+	return loadSnapshot()
+}
+
+func (m *model) upgrade(ctx context.Context) tea.Msg {
+	rel, err := update.Latest(ctx)
+	if err != nil {
+		return actionMsg{err: err}
+	}
+	exe, err := launchd.Executable()
+	if err == nil {
+		err = update.Apply(ctx, rel, exe)
+	}
+	if errors.Is(err, update.ErrPermission) {
+		return actionMsg{err: errors.New("no permission to replace the binary; run: sudo psnap upgrade")}
+	}
+	if err != nil {
+		return actionMsg{err: err}
+	}
+	if m.snap.agentRunning {
+		launchd.Restart()
+	}
+	return actionMsg{text: "Updated to " + rel.Version + ". Quit and reopen psnap to use it."}
+}
+
 func (m *model) settingsKey(k string) (tea.Model, tea.Cmd) {
-	const n = 5
+	const n = 6
 	cfg := m.cfg
 	switch k {
 	case "up", "k":
@@ -420,6 +464,8 @@ func (m *model) settingsKey(k string) (tea.Model, tea.Cmd) {
 			}
 		}
 		cfg.Interval = config.Duration(intervals[i])
+	case 5:
+		cfg.AutoUpdate = !cfg.AutoUpdate
 	}
 	return m, m.save(cfg)
 }
@@ -640,7 +686,8 @@ func (m *model) viewStatus() string {
 
 	lines = append(lines, "",
 		row(nil, "Folder", truncate(config.DisplayPath(s.cfg.Dir), m.innerWidth()-13)),
-		row(nil, "Saving", describe(s.cfg)))
+		row(nil, "Saving", describe(s.cfg)),
+		row(nil, "Version", m.versionLine()))
 
 	lines = append(lines, "")
 	if m.busy != "" {
@@ -661,9 +708,26 @@ func (m *model) viewStatus() string {
 		if s.agentRunning {
 			acts = append(acts, [2]string{"u", "Remove agent"})
 		}
+		if update.Newer(m.version, s.upd.Latest) {
+			acts = append(acts, [2]string{"U", "Update psnap"})
+		}
 		lines = append(lines, actions(acts, m.innerWidth()))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *model) versionLine() string {
+	switch {
+	case !update.Releasable(m.version):
+		return m.version + dimStyle.Render(" · development build")
+	case update.Newer(m.version, m.snap.upd.Latest):
+		return m.version + " · " + lipgloss.NewStyle().Foreground(yellow).Render(m.snap.upd.Latest+" available") +
+			" · press " + keyStyle.Render("U")
+	case !m.snap.cfg.AutoUpdate:
+		return m.version + dimStyle.Render(" · auto-update off")
+	default:
+		return m.version + dimStyle.Render(" · updates automatically")
+	}
 }
 
 func actions(acts [][2]string, width int) string {
@@ -693,11 +757,12 @@ func (m *model) viewSettings() string {
 	}
 	items := []struct{ label, value, hint string }{
 		{"Folder", folder, folderHint()},
-		{"Photos", toggle(cfg.Photos), "Screenshots, full 4K JPEG: the best quality Sony's cloud offers."},
+		{"Photos", toggle(cfg.Photos), "Screenshots as full resolution JPEG, the best quality the cloud offers."},
 		{"Videos", toggle(cfg.Videos), "Clips as 1080p60 MP4, the best version the cloud offers. Turning this on also fetches clips already in the cloud."},
 		{"By game", toggle(cfg.ByGame), "Put each game's captures in its own sub-folder."},
 		{"Interval", dimStyle.Render("‹ ") + boldStyle.Render(short(time.Duration(cfg.Interval))) + dimStyle.Render(" ›"),
 			"How often the agent checks for new captures. Sony deletes them after 14 days."},
+		{"Updates", toggle(cfg.AutoUpdate), "Install new psnap releases automatically. The agent checks GitHub a few times a day."},
 	}
 	var lines []string
 	for i, it := range items {

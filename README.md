@@ -46,6 +46,7 @@ psnap runs quietly in the background on your Mac and downloads every new capture
 - Downloads only what's new, and never brings back files you deleted
 - Grabs the best quality the cloud has: 4K screenshots, 1080p60 clips
 - Easy on Sony's servers: requests are spaced out and back off on errors
+- Keeps itself up to date with new releases
 - Terminal dashboard for settings and status, plus plain commands for scripts
 
 ## Install
@@ -103,6 +104,7 @@ psnap install
 | `psnap install` | Start the background agent (runs at login) |
 | `psnap uninstall` | Stop and remove the background agent |
 | `psnap status` | Show settings, sign-in and the last sync |
+| `psnap upgrade` | Update to the latest release |
 
 `--dir icloud` is a shortcut for `iCloud Drive/PS5 Captures`.
 
@@ -111,6 +113,8 @@ psnap install
 psnap uses the same API as the PlayStation App. After you sign in, it keeps a refresh token in `~/Library/Application Support/psnap` (readable only by you). Your password never touches it.
 
 Every 15 minutes (you can change this), the agent lists your cloud captures and downloads anything uploaded since the last run. Files are written to a temporary folder first and moved into place when complete, so iCloud Drive never syncs half a file.
+
+A few times a day the agent also checks GitHub for a new release. If there is one, it downloads it, verifies the checksum, swaps the binary and restarts. Turn this off in Settings or with `psnap setup --auto-update=false`.
 
 The background agent is a regular macOS LaunchAgent. Its log is at `~/Library/Logs/psnap.log`, and you can read it from the dashboard's **Log** tab.
 
@@ -132,6 +136,8 @@ The untouched originals, including HDR clips, only exist on the console. To get 
 **Some captures are reported as unavailable.** The console didn't finish uploading them. They can't be downloaded from the cloud, but they're still on the PS5.
 
 **Only clips up to 3 minutes show up.** That's a limit of the PS5 auto-upload, not psnap. Longer clips stay on the console.
+
+**It says it can't update itself.** The binary was installed somewhere your user can't write to, like `/usr/local/bin` with `sudo`. Run `sudo psnap upgrade`, or move it to a folder you own.
 
 **I moved the binary.** Run `psnap install` again so the agent points at the new location.
 
