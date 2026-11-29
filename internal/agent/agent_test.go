@@ -43,12 +43,12 @@ func TestAdvanceNeverMovesBack(t *testing.T) {
 
 func TestFileName(t *testing.T) {
 	c := psn.Capture{
-		ID:       "psnaf184befb63249d580d6f47433b6bffc",
+		ID:       "psn0123456789abcdef0123456789abcdef",
 		Game:     `Marvel's Spider-Man 2: "Deluxe"`,
 		Uploaded: time.Date(2026, 11, 28, 22, 33, 18, 0, time.UTC),
 		URL:      "https://cdn.example/x/screenshotUrl.jpg?sig=1",
 	}
-	want := "Marvel's Spider-Man 2 - Deluxe_2026-11-28_22-33-18_33b6bffc.jpg"
+	want := "Marvel's Spider-Man 2 - Deluxe_2026-11-28_22-33-18_89abcdef.jpg"
 	if got := FileName(c); got != want {
 		t.Errorf("FileName = %q, want %q", got, want)
 	}
