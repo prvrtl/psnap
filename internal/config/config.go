@@ -201,6 +201,14 @@ func DisplayPath(p string) string {
 	return p
 }
 
+func FolderChangeNote(oldDir, newDir string, synced bool) string {
+	if !synced || oldDir == "" || filepath.Clean(oldDir) == filepath.Clean(newDir) {
+		return ""
+	}
+	return fmt.Sprintf("New captures go to %s. Ones already downloaded stay in %s; move them yourself if you like.",
+		DisplayPath(newDir), DisplayPath(oldDir))
+}
+
 // IncomingDir holds partial downloads, so iCloud Drive or Dropbox never
 // pick up half-written files.
 func IncomingDir() string { return path("incoming") }

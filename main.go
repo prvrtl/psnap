@@ -123,6 +123,7 @@ func cmdSetup(args []string) error {
 	interval := fs.Duration("interval", time.Duration(cfg.Interval), "how often to check (Sony deletes captures after 14 days)")
 	fs.Parse(args)
 
+	oldDir := cfg.Dir
 	if cfg.Dir, err = config.ResolveDir(*dir); err != nil {
 		return err
 	}
@@ -136,6 +137,11 @@ func cmdSetup(args []string) error {
 	}
 	fmt.Printf("Saved. Folder: %s · photos: %v · videos: %v · by game: %v · every %s\n",
 		config.DisplayPath(cfg.Dir), cfg.Photos, cfg.Videos, cfg.ByGame, cfg.Interval)
+	if state, err := config.LoadState(); err == nil {
+		if note := config.FolderChangeNote(oldDir, cfg.Dir, !state.LastSync.IsZero()); note != "" {
+			fmt.Println(note)
+		}
+	}
 	if launchd.Running() {
 		fmt.Println("The background agent picks this up on its next cycle.")
 	}

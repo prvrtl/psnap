@@ -132,6 +132,8 @@ psnap install
 
 Changes are picked up by a running agent on its next check.
 
+A new `--dir` or `--by-game` applies to new captures only. Files already downloaded stay where they are and are not downloaded again; move them yourself if you want them in the new place.
+
 ## How it works
 
 psnap talks to the same API as the PlayStation App. Signing in happens in Safari, so psnap never sees your password; it stores only a refresh token in `~/Library/Application Support/psnap`, readable by your user alone.
