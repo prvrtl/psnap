@@ -282,9 +282,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFlash(msg.err.Error(), true)
 			return m, nil
 		}
-		cfg := m.cfg
-		cfg.Dir = msg.dir
-		return m, m.save(cfg)
+		return m, m.saveDir(msg.dir)
 
 	case installedMsg:
 		m.endBusy()
@@ -337,9 +335,7 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.setFlash(err.Error(), true)
 				return m, nil
 			}
-			cfg := m.cfg
-			cfg.Dir = dir
-			return m, m.save(cfg)
+			return m, m.saveDir(dir)
 		case "esc":
 			m.editing = false
 			return m, nil
@@ -551,6 +547,17 @@ func (m *model) save(cfg config.Config) tea.Cmd {
 	}
 	m.setFlash(msg, false)
 	return loadSnapshot
+}
+
+func (m *model) saveDir(dir string) tea.Cmd {
+	cfg := m.cfg
+	cfg.Dir = dir
+	note := config.FolderChangeNote(m.cfg.Dir, dir, !m.snap.state.LastSync.IsZero())
+	cmd := m.save(cfg)
+	if cmd != nil && note != "" {
+		m.setFlash("Saved. "+note, false)
+	}
+	return cmd
 }
 
 func (m *model) startBusy(label string, fn func(ctx context.Context) tea.Msg) tea.Cmd {
@@ -807,7 +814,7 @@ func (m *model) viewSettings() string {
 		{"Folder", folder, folderHint()},
 		{"Photos", toggle(cfg.Photos), "Screenshots as full resolution JPEG, the best quality the cloud offers."},
 		{"Videos", toggle(cfg.Videos), "Clips as 1080p60 MP4, the best version the cloud offers. Turning this on also fetches clips already in the cloud."},
-		{"By game", toggle(cfg.ByGame), "Put each game's captures in its own sub-folder."},
+		{"By game", toggle(cfg.ByGame), "Put each game's new captures in its own sub-folder. Files already downloaded aren't rearranged."},
 		{"Interval", dimStyle.Render("‹ ") + boldStyle.Render(short(time.Duration(cfg.Interval))) + dimStyle.Render(" ›"),
 			"How often the agent checks for new captures. Sony deletes them after 14 days."},
 		{"Updates", toggle(cfg.AutoUpdate), "Install new psnap releases automatically. The agent checks GitHub a few times a day."},
@@ -972,10 +979,11 @@ func ago(t time.Time) string {
 }
 
 func folderHint() string {
+	const base = "New captures go here; ones already downloaded stay where they are. "
 	if macos.ICloudDrive() != "" {
-		return "Where captures go. Pick a folder in iCloud Drive (press c) and they show up in the Files app on your iPhone."
+		return base + "Pick a folder in iCloud Drive (press c) and they show up in the Files app on your iPhone."
 	}
-	return "Where captures go. A Dropbox or Google Drive folder uploads them automatically."
+	return base + "A Dropbox or Google Drive folder uploads them automatically."
 }
 
 func tildify(p string) string {
